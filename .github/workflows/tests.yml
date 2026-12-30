@@ -34,9 +34,17 @@ jobs:
           .venv/bin/ruff check .
           .venv/bin/ruff format --check .
           ALLIUM_TEST_WSGI=1 .venv/bin/python -m pytest -W error::ResourceWarning --cov=app --cov-fail-under=85
-      - name: Verify isolated Bitcoin and Monero payment and withdrawal
+      - name: Install verified Bitcoin Core and Monero test binaries
+        id: nodes
         if: matrix.python == '3.13'
         run: |
           bash scripts/install-test-nodes.sh --regtest
-          source .venv/bin/activate
-          ALLIUM_TEST_NODES=1 python -m pytest tests/test_nodes.py
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          echo "::add-matcher::.github/pytest.json"
+      - name: Verify Bitcoin payment and sweep
+        if: steps.nodes.outcome == 'success'
+        run: ALLIUM_TEST_NODES=1 python -m pytest --tb=short --color=no tests/test_nodes.py::test_bitcoin_core
+      - name: Verify Monero payment and sweep
+        # Report both chains even if the Bitcoin test failed.
+        if: ${{ !cancelled() && steps.nodes.outcome == 'success' }}
+        run: ALLIUM_TEST_NODES=1 python -m pytest --tb=short --color=no tests/test_nodes.py::test_monero_wallet

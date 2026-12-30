@@ -91,10 +91,12 @@ def test_bitcoin_core(tmp_path, app, admin, owner):
     port = free_port()
     cookie = tmp_path / "regtest" / ".cookie"
     node = f"http://127.0.0.1:{port}"
+    # Creating and importing wallets can take longer than a normal payment query.
+    setup_timeout = 60
 
     def rpc(method, params=None):
         credentials = tuple(cookie.read_text().strip().split(":", 1))
-        return Transport(node, auth=credentials).rpc(method, params)
+        return Transport(node, auth=credentials, timeout=setup_timeout).rpc(method, params)
 
     with local_node(
         [
@@ -143,7 +145,7 @@ def test_bitcoin_core(tmp_path, app, admin, owner):
         assert rpc("deriveaddresses", [info["descriptor"]]) == [keys["address"]]
         rpc("createwallet", ["recipient", False, True])
         auth = tuple(cookie.read_text().strip().split(":", 1))
-        recipient = Transport(node + "/wallet/recipient", auth=auth)
+        recipient = Transport(node + "/wallet/recipient", auth=auth, timeout=setup_timeout)
         imported = recipient.rpc(
             "importdescriptors",
             [

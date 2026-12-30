@@ -1,0 +1,15 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "allium-pytest",
+      "pattern": [
+        {
+          "regexp": "^((?:tests|app)/[\\w/]+\\.py):(\\d+): (in \\w+|[\\w.]*Error|Failed|Exception)\\b",
+          "file": 1,
+          "line": 2,
+          "message": 3
+        }
+      ]
+    }
+  ]
+}
