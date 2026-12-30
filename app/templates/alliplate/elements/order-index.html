@@ -1,56 +1,40 @@
-{% if items|length>0 %}
-{% for item in items %}
-<table style="margin:3%;width: 94%;" class="table table-striped">
-    <thead>
-    <tr>
-	    <td width="250px" style="vertical-align: top;">
-           <div class="float-left popover popover-right">
-           <img style="max-width: 220px;" class="card mx-2" align="left" src="/picture/{{item.pic_name}}">
-           </div>
+<table class="shop-table table table-striped">
+    <tbody><tr>
+        {% include config.TEMPLATE_NAME ~ "/elements/item-photo.html" %}
+        <td>
+            <h6>{{ item.short_description }}</h6>
+            <h6>
+                Price for ({{ item.name }})x{{ amount }}
+                {% if item.fiat_crypto_main_flag == 'fiat' %}
+                    {{ (item.price_fiat * amount)|price }} €
+                {% else %}
+                    {{ (item.price_crypto * amount)|price }} {{ item.coin }}
+                {% endif %}
+            </h6>
+            {{ item.description|markup }}
+            <hr>
+            {% if prices %}
+            <form method="post" class="form-group">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="quote" value="{{ offer }}">
+                <fieldset>
+                    <legend>Payment currency</legend>
+                    {% for code, units in prices.items() %}
+                    <label class="form-radio">
+                        <input type="radio" name="currency" value="{{ code }}" {% if loop.first %}checked{% endif %}>
+                        <i class="form-icon"></i>{{ units|money(code) }} {{ code }}
+                    </label>
+                    {% endfor %}
+                </fieldset>
+                <label class="form-label" for="address">Delivery address</label>
+                <textarea class="form-input" rows="5" id="address" name="address" required maxlength="4096"></textarea>
+                <label class="form-label" for="contact">Contact information</label>
+                <input class="form-input" type="text" id="contact" name="contact" required maxlength="256">
+                <button class="btn btn-primary my-2" type="submit">Make order</button>
+            </form>
+            {% else %}
+            <div class="toast toast-warning" role="alert">Price unavailable. Please try again later.</div>
+            {% endif %}
         </td>
-           <td width="85%:" style="vertical-align: top;">
-					<h6>{{item.short_description|safe}}</h6>
-
-                    <h6>
-                        Price for ({{item.name}})x{{amount}} is
-                        {% if item.fiat_crypto_main_flag=='fiat'%}
-                        {{((item.price_fiat*amount)|round(2)|string).rstrip('0').rstrip('.')}}{{fiat_name}}
-                        {% endif %}
-
-                        {% if item.fiat_crypto_main_flag=='crypto'%}
-                        {{(item.price_crypto|round(4)|string).rstrip('0').rstrip('.')}}{{crypto_name}}
-                        {% endif %}
-                        </h6>
-                        {{item.description|safe}}
-                        <br>
-                        <hr>
- 						<form class="form-group" method="POST">                  
-                        <label>{{form.address.label}}</label><br>
-                        <textarea style="width: 60%;" rows="5" name="{{form.address.name}}" ></textarea>
-						<br>
-						Please leave some contact information:
-						<br>
-
-						<input type="text" name="{{form.contact.name}}" value="">
-
-						<input type="submit" class="btn btn-primary" value="Make order">
-						</form>
-
-                        
-                        
-                       
-                    </td>
- 
-    </tr>
-    </thead>
+    </tr></tbody>
 </table>
-{% endfor %}
-{% else %}
-<table style="margin:3%;width: 94%;" class="table table-striped">
-    <thead>
-    <tr>
-        <th colspan="100%">No such item (404)</th>
-    </tr>
-    </thead>
-</table>
-{% endif %}

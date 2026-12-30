@@ -1,86 +1,114 @@
-from flask import Response,Blueprint, render_template, session, request, make_response,abort,redirect
-from flask_wtf import FlaskForm
-from wtforms import RadioField,FloatField,TextAreaField,StringField,SubmitField,PasswordField,TextField,HiddenField
-from flask import current_app as app
-from flask import current_app
-from app import db,models
-from .. import utils
+import re
+from decimal import Decimal
 
-admin_item_blueprint = Blueprint('admin_item', __name__)
-class ItemForm(FlaskForm):
-    name = StringField('Item name:')
-    description = TextAreaField('Description:')
-    price_crypto=FloatField('Crypto price')
-    price_fiat=FloatField('FIAT price')
-    pic_name=StringField('Head picture:')
-    amount=StringField('Amount(-1=∞)')
-    amount_palette=StringField('1,2,3,4,5 - sell amount presets')
-    currency=RadioField('FIAT/Crypto main flag',choices=[(1, 'fiat'), (2, 'crypto')],default=1)
-    short_description=StringField('Small description')
-    submit = SubmitField('')
+from flask import Blueprint, abort, redirect, request, url_for
+from sqlalchemy import select
+
+from app import db
+from app.currency.common import atomic
+from app.currency.registry import CURRENCIES
+from app.models import Crypto_currency, Fiat_currency, Item
+from app.security import admin_required
+
+from . import page
+from .item import active_item
+
+admin_item_blueprint = Blueprint("admin_item", __name__)
 
 
-@admin_item_blueprint.route('/admin_add',methods=['POST','GET'])
+def _text(name, maximum):
+    value = request.form.get(name, "").strip()
+    if len(value) > maximum:
+        abort(400, f"Invalid {name}.")
+    return value
+
+
+def _price(name, decimals):
+    value = _text(name, 40) or "0"
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+        abort(400, "Enter a non-negative decimal price.")
+    try:
+        atomic(value, decimals)
+    except ValueError:
+        abort(400, "Price outside the supported range or precision.")
+    return Decimal(value)
+
+
+def _values():
+    name = _text("name", 64)
+    currency = request.form.get("currency")
+    coin = request.form.get("coin", "BTC")
+    if not name or currency not in {"1", "2"} or coin not in CURRENCIES:
+        abort(400, "Select a valid name and pricing currency.")
+    try:
+        amount = int(_text("amount", 12))
+        palette = [int(n) for n in re.split(r"[,\s]+", _text("amount_palette", 256))]
+    except ValueError:
+        abort(400, "Enter a quantity and a space-separated list of presets.")
+    if not -1 <= amount <= 2**31 - 1 or any(n <= 0 or n > 2**31 - 1 for n in palette):
+        abort(400, "Invalid quantity.")
+    fiat = _price("price_fiat", 2)
+    crypto = _price("price_crypto", CURRENCIES[coin].decimals)
+    if not (fiat if currency == "1" else crypto):
+        abort(400, "The selected price must be positive.")
+    return dict(
+        name=name,
+        description=_text("description", 4096),
+        short_description=_text("short_description", 256),
+        pic_name=_text("pic_name", 64),
+        amount=amount,
+        amount_palette=" ".join(map(str, dict.fromkeys(palette))),
+        price_fiat=fiat,
+        price_crypto=crypto,
+        fiat_crypto_main_flag="fiat" if currency == "1" else "crypto",
+        price_fiat_id=db.session.scalar(select(Fiat_currency.id).filter_by(sign="€")),
+        price_crypto_id=db.session.scalar(select(Crypto_currency.id).filter_by(sign=coin.lower())),
+    )
+
+
+def _save():
+    db.session.commit()
+    return redirect(url_for("admin_item.modify_item"), code=303)
+
+
+@admin_item_blueprint.route("/admin_add", methods=["GET", "POST"])
+@admin_required
 def add_item():
-    """
-    route for adding item to database
-    """
-    if request.cookies.get('masterkey') == utils.password_hashing(app.config['MASTER_PASSWORD']):
-        # authorized
-        add_form=ItemForm()
-        if request.method=='POST':
-            #adding item?
-            if add_form.currency.data=='2':
-                fiat_crypto_main_flag="crypto"
-            else:
-                fiat_crypto_main_flag="fiat"
-            new_item=models.Item(name=add_form.name.data,description=add_form.description.data,pic_name=add_form.pic_name.data,price_crypto=add_form.price_crypto.data,price_fiat=add_form.price_fiat.data,price_crypto_id=1,price_fiat_id=1,fiat_crypto_main_flag=fiat_crypto_main_flag)#fixme ..=1 is lame way to reference crypto and fiat id
-            db.session.add(new_item)
-            db.session.commit()
-            return redirect('/admin_modify')
-        else:
-            return render_template(app.config['TEMPLATE_NAME'] + '/admin-add.html', config=app.config,active="add-good",form=add_form,items=[''])#fixme enchance default perhaps
-    else:
-        return redirect('/admin')
+    if request.method == "POST":
+        db.session.add(Item(**_values()))
+        return _save()
+    return page("admin-add", active="add-good", item=None, coins=CURRENCIES)
 
-@admin_item_blueprint.route('/admin_modify/<action>/<post_id>',methods=['POST','GET'])
-@admin_item_blueprint.route('/admin_modify',methods=['GET'])
-def modify_item(action='default',post_id=None):
-    """
-    route for item modification
-    :return:
-    """
 
-    if request.cookies.get('masterkey') == utils.password_hashing(app.config['MASTER_PASSWORD']):
-        # authorized
+@admin_item_blueprint.get("/admin_modify")
+@admin_required
+def modify_item():
+    items = db.session.scalars(select(Item).filter_by(active=True).order_by(Item.id)).all()
+    return page("admin-modify", active="modify-good", items=items)
 
-        if action=='modify':
-            #post_id to modify
-            item=db.session.query(models.Item).join(models.Fiat_currency).join(models.Crypto_currency).filter(models.Item.price_crypto_id==models.Crypto_currency.id).filter(models.Item.price_fiat_id==models.Fiat_currency.id).filter(models.Item.id==post_id).all()
-            modify_form=ItemForm()
-            if request.method=='POST':
-                item[0].name=modify_form.name.data
-                item[0].description=modify_form.description.data
-                item[0].price_crypto=modify_form.price_crypto.data
-                item[0].price_fiat=modify_form.price_fiat.data
-                item[0].amount=modify_form.amount.data
-                item[0].amount_palette=modify_form.amount_palette.data
-                item[0].pic_name=modify_form.pic_name.data
-                item[0].short_description=modify_form.short_description.data
-                if modify_form.currency.data=='1':
-                    item[0].fiat_crypto_main_flag='fiat'
-                else:
-                    item[0].fiat_crypto_main_flag='crypto'
-                db.session.commit()
-                return redirect('/admin_modify')
-            return render_template(app.config['TEMPLATE_NAME']+'/admin-modify-item.html',config=app.config,active="modify-good",items=item,form=modify_form)
-        elif action=='delete':
-            models.Item.query.filter_by(id=post_id).delete()
-            db.session.commit()
-            return redirect('/admin_modify')
-        else:
-            items = db.session.query(models.Item).join(models.Fiat_currency).join(models.Crypto_currency).filter(models.Item.price_crypto_id==models.Crypto_currency.id).filter(models.Item.price_fiat_id==models.Fiat_currency.id).all()
-            items=utils.markup_list_descriptions(items)
-            return render_template(app.config['TEMPLATE_NAME'] + '/admin-modify.html', config=app.config, active="modify-good",items=items)
-    else:
-        return redirect('/admin')
+
+@admin_item_blueprint.route("/admin_modify/modify/<int:item_id>", methods=["GET", "POST"])
+@admin_required
+def edit_item(item_id):
+    if request.method == "POST":
+        db.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        item = active_item(item_id)
+        if request.form.get("revision") != str(item.revision) or request.form.get(
+            "original_amount"
+        ) != str(item.amount):
+            abort(409, "Stock or product information changed. Reload the form.")
+        for field, value in _values().items():
+            setattr(item, field, value)
+        item.revision += 1
+        return _save()
+    return page(
+        "admin-modify-item", active="modify-good", item=active_item(item_id), coins=CURRENCIES
+    )
+
+
+@admin_item_blueprint.post("/admin_modify/delete/<int:item_id>")
+@admin_required
+def delete_item(item_id):
+    # Existing invoices and reservations keep their original product reference.
+    active_item(item_id).active = False
+    return _save()

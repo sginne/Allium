@@ -1,0 +1,40 @@
+# Include from nginx's http context. Replace the hostnames and certificate paths.
+# Remove either server block if you only operate one of the two sites.
+server {
+    listen 443 ssl;
+    server_name shop.example;
+    if ($host != shop.example) { return 421; }
+
+    ssl_certificate /etc/allium/tls/fullchain.pem;
+    ssl_certificate_key /etc/allium/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    client_max_body_size 6m;
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Real-IP "";
+        proxy_set_header X-Forwarded-Host "";
+        proxy_pass http://127.0.0.1:5000;
+    }
+}
+
+server {
+    listen 127.0.0.1:8081;
+    server_name your-v3-address.onion;
+    if ($host != your-v3-address.onion) { return 421; }
+
+    access_log off;
+    client_max_body_size 6m;
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto http;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Real-IP "";
+        proxy_set_header X-Forwarded-Host "";
+        proxy_pass http://127.0.0.1:5000;
+    }
+}

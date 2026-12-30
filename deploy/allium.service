@@ -1,0 +1,33 @@
+[Unit]
+Description=Allium shop
+After=network.target
+
+[Service]
+Type=simple
+User=allium
+Group=allium
+WorkingDirectory=/opt/allium
+Environment=ALLIUM_CONFIG=/etc/allium/production.cfg
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/allium/.venv/bin/python /opt/allium/run.py
+StateDirectory=allium
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=75
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

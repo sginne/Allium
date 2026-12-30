@@ -1,45 +1,51 @@
-from flask import Response,Blueprint, render_template, session, request, make_response,abort,redirect
-from flask_wtf import FlaskForm
-from wtforms import TextAreaField,StringField,SubmitField,PasswordField,TextField,HiddenField
-from flask import current_app as app
-from flask import current_app
-from app import db,models
-from .. import utils
-admin_picture_blueprint = Blueprint('admin_pictures', __name__)
+import base64
+import re
 
-@admin_picture_blueprint.route('/admin_add_picture',methods=['POST','GET'])
+from flask import Blueprint, abort, redirect, request, url_for
+
+from app import db
+from app.models import Picture
+from app.security import admin_required
+
+from . import page
+from .picture import decode, normalize
+
+admin_picture_blueprint = Blueprint("admin_pictures", __name__)
+
+
+@admin_picture_blueprint.route("/admin_add_picture", methods=["GET", "POST"])
+@admin_required
 def add_picture():
-    """
-    route for adding picture
-    """
-    from .. import utils
-    if request.cookies.get('masterkey') == utils.password_hashing(app.config['MASTER_PASSWORD']):
-        class AddPictureForm(FlaskForm):
-            name=StringField('Item name:')
-            picture=HiddenField('Picture')
-            submit = SubmitField('Add')
-        add_picture_form=AddPictureForm()
-        if request.method == 'POST':
-            new_item=models.Picture(name=add_picture_form.name.data,picture=add_picture_form.picture.data)
-            db.session.add(new_item)
-            db.session.commit()
-            return redirect('/admin_modify_picture')
+    if request.method == "GET":
+        return page("admin-add-picture", active="add-picture")
+    name = request.form.get("name", "").strip()
+    if not re.fullmatch(r"[\w.-]{1,64}", name) or name in {"0", ".", ".."}:
+        abort(400, "Choose a picture name using letters, numbers, dots, underscores or dashes.")
+    upload = request.files.get("imageFile")
+    try:
+        data = upload.read() if upload else decode(request.form.get("picture", ""))
+        jpeg = normalize(data)
+    except ValueError:
+        abort(400, "Upload a valid image under 4 MiB and 16 megapixels.")
+    db.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    if db.session.scalar(db.select(Picture.id).filter_by(name=name)):
+        abort(409, "Picture name already exists.")
+    encoded = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+    db.session.add(Picture(name=name, picture=encoded))
+    db.session.commit()
+    return redirect(url_for("admin_pictures.modify_picture"), code=303)
 
-        return render_template(app.config['TEMPLATE_NAME'] + '/admin-add-picture.html', config=app.config, active="add-picture",form=add_picture_form)
 
-    else:
-        return redirect('/admin')
-
-@admin_picture_blueprint.route('/admin_modify_picture')
+@admin_picture_blueprint.get("/admin_modify_picture")
+@admin_required
 def modify_picture():
-    """
-    route to modify picture
-    """
-    from .. import utils
-    if request.cookies.get('masterkey') == utils.password_hashing(app.config['MASTER_PASSWORD']):
-        pictures=models.Picture.query.all()
-        return render_template(app.config['TEMPLATE_NAME'] + '/admin-modify-picture.html', config=app.config, active="modify-picture",pictures=pictures)
-    else:
-        return redirect('/admin')
+    pictures = db.session.execute(db.select(Picture.id, Picture.name).order_by(Picture.id)).all()
+    return page("admin-modify-picture", active="modify-picture", pictures=pictures)
 
 
+@admin_picture_blueprint.post("/admin_modify_picture/delete/<int:picture_id>")
+@admin_required
+def delete_picture(picture_id):
+    db.session.delete(db.get_or_404(Picture, picture_id))
+    db.session.commit()
+    return redirect(url_for("admin_pictures.modify_picture"), code=303)

@@ -1,0 +1,3 @@
+# Use a dedicated directory accessible only to the Tor daemon.
+HiddenServiceDir /var/lib/tor/allium/
+HiddenServicePort 80 127.0.0.1:8081

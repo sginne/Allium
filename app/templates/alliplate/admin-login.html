@@ -4,6 +4,11 @@
     {% include config['TEMPLATE_NAME'] ~ "/elements/head.html" %}
 </head>
 <body>
+    {% if config.DEVELOPMENT %}
+    <header class="bg-gray">
+        {% include config.TEMPLATE_NAME ~ "/elements/header.html" %}
+    </header>
+    {% endif %}
     {% include config['TEMPLATE_NAME'] ~ "/elements/login-form.html" %}
 </body>
 </html>

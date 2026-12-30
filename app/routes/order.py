@@ -1,108 +1,182 @@
-from flask import Response,Blueprint, render_template, session, request, make_response,abort,redirect,url_for
-from flask_wtf import FlaskForm
-from wtforms import TextAreaField,StringField,SubmitField,PasswordField,TextField,HiddenField
-from flask import current_app
-import app
-from .. import utils
-from app import db,models,currency
-from datetime import datetime
+"""Signed checkout offers, stock reservations and read-only payment receipts."""
+
+import secrets
+import time
+
+from flask import Blueprint, abort, current_app, redirect, request, session, url_for
+from itsdangerous import BadData, URLSafeTimedSerializer
+from sqlalchemy.exc import IntegrityError
+
+from app import db
+from app.crypto import protect, wallet_backup
+from app.currency.registry import CURRENCIES
+from app.fiat import cached_rates, quote
+from app.models import Orders, Status
+from app.security import reserve_attempt, throttled, wait_seconds
+
+from . import page
+from .item import active_item
+
+order_blueprint = Blueprint("order", __name__)
 
 
+def _signer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt="allium-checkout-v1")
 
-class OrderForm(FlaskForm):
-    address = TextAreaField('Address:')
-    contact = TextAreaField('Contact:')
 
-    submit = SubmitField('Submit')
+def _offer(item, amount, prices):
+    return _signer().dumps(
+        {
+            "item": item.id,
+            "amount": amount,
+            "revision": item.revision,
+            "prices": prices,
+            "networks": {coin: current_app.config[coin + "_NETWORK"] for coin in prices},
+            "checkout": session.setdefault("checkout", secrets.token_urlsafe(24)),
+            "receipt": secrets.token_urlsafe(32),
+        }
+    )
 
-order_blueprint = Blueprint('order', __name__) 
-@order_blueprint.route('/order/w/',methods=['GET']) #fixme test route
-def plug():
-    return "test"
-@order_blueprint.route('/order/w/<wallet>/',methods=['GET'])
-def done_order(wallet):
-        
-        #print ("here")
-        #print(app.currency_module.read_wallet(wallet))
-        rate=app.currency_module.exchange_rate
-        try:
-        #for i in range(0,1):
-            wallet=str(wallet)
-            #app.currency_module.read_wallet_current_state(wallet)
-            #print("Final balance",app.currency_module.read_wallet_final_balance(wallet))
-            orders = db.session.query(models.Orders).filter_by(public_wallet=wallet).all()
-            #print(orders[0])
-            order_wallet=orders[0].public_wallet
-            order_name=orders[0].ordered_name
-            order_price=orders[0].price_crypto
-            order_status=orders[0].status
-        #try:
-        #    pass
-        except:
-            abort(404)
-        finally:pass
-        payment_link=app.currency_module.link(order_wallet,order_price,order_name,"Payment link")
 
-        
-        return render_template(current_app.config['TEMPLATE_NAME']+'/payment.html',rate=rate,fiat_name=app.currency_module.fiat_name,crypto_name=app.currency_module.crypto_name,wallet=order_wallet,name=order_name,price=order_price,link=payment_link,status=order_status)
-        
-@order_blueprint.route('/order/<item_id>/<amount>/',methods=['GET','POST'])
-def order(item_id,amount):
+def _validate_offer(item_id, amount):
     try:
-        item_id=str(int(item_id))
-        amount=int(amount)
-    except:
-        item_id="0"
-        amount=0
-    finally:
-        pass
-    if request.method=='GET':
-        order_form=OrderForm()
-        item = db.session.query(models.Item).filter_by(id=item_id).all()
-        item=utils.markup_list_descriptions(item)
-        rate=app.currency_module.exchange_rate
-        pictures = models.Picture.query.all()
-        item = db.session.query(models.Item).filter_by(id=item_id).all()
-        
-        #private_key=app.currency_module.generate_private_key()
-        #crypto_address=app.currency_module.address_from_key(private_key)
-        #wif=app.currency_module.private_to_wif(private_key.hex())
-        #print ("private key: ",private_key.hex())
-        #print ("add: ",crypto_address)
-		#print ("WIF: ",wif)
-		
+        offer = _signer().loads(
+            request.form.get("quote", ""), max_age=current_app.config["QUOTE_SECONDS"]
+        )
+    except BadData:
+        abort(400, "Invalid or expired offer. Reload the order page.")
+    if (
+        offer["item"] != item_id
+        or offer["amount"] != amount
+        or offer["checkout"] != session.get("checkout")
+    ):
+        abort(400, "This offer belongs to a different checkout.")
+    return offer
 
 
-        return render_template(current_app.config['TEMPLATE_NAME']+'/order.html',form=order_form,amount=amount,rate=rate,fiat_name=app.currency_module.fiat_name,crypto_name=app.currency_module.crypto_name,items=item,pictures=pictures)
-    elif request.method=='POST':
-        if request.form['contact']=='' or request.form['address']=='': return 'Please fill in information'
-        rate=app.currency_module.exchange_rate
-        try:
-            item_id=str(int(item_id))
-            amount=int(amount) 
-        except:
-            abort(404)
-        finally:
-            pass
-        private_key=app.currency_module.generate_private_key()
-        public_wallet=app.currency_module.address_from_key(private_key)
-        item = db.session.query(models.Item).filter_by(id=item_id).all()
-        try:
-            ordered_name="({})x{}".format(item[0].name,amount)
+def _receipt_redirect(receipt):
+    return redirect(url_for("order.done_order", wallet=receipt), code=303)
 
-            if (item[0].fiat_crypto_main_flag=='crypto'):
-                order_price=float(item[0].price_crypto)*amount
-            else:
-                order_price=float(item[0].price_fiat*amount)/rate
-        except:
-            pass
-        finally:
-            pass
-        current_datetime=datetime.now()
-        #ordered_name="({])x{}".format(item[0].name,item[0].amount)
-        new_order=models.Orders(public_wallet=public_wallet,private_key=private_key.hex(),price_crypto=order_price,ordered_name=ordered_name,address=str(request.form['address']),contact_info=str(request.form['contact']),date=int(round(current_datetime.timestamp())))
-        db.session.add(new_order)
+
+@order_blueprint.get("/order/w/<wallet>/")
+def done_order(wallet):
+    order = db.session.scalar(db.select(Orders).where(Orders.receipt == wallet))
+    if order is None:
+        # Keep old payment links working without exposing new orders by public address.
+        order = db.session.scalar(
+            db.select(Orders).where(
+                Orders.public_wallet == wallet, Orders.legacy_status.is_not(None)
+            )
+        )
+    if order is None:
+        abort(404)
+    outstanding = max(0, order.price_atomic - order.total_received)
+    link = None
+    legacy_review = order.legacy_status is not None and order.checked_at is None
+    if not legacy_review and outstanding and order.status in (Status.placed, Status.partially_paid):
+        link = CURRENCIES[order.currency].uri(order.public_wallet, outstanding)
+    return page(
+        "payment",
+        order=order,
+        outstanding=outstanding,
+        link=link,
+        legacy_review=legacy_review,
+        rates=cached_rates(),
+    )
+
+
+@order_blueprint.route("/order/<int:item_id>/<int:amount>/", methods=["GET", "POST"])
+def order(item_id, amount):
+    if not 1 <= amount <= 2**31 - 1:
+        abort(400, "Invalid quantity.")
+    if request.method == "POST":
+        return _place_order(item_id, amount)
+    item = active_item(item_id)
+    if not item.available(amount):
+        abort(409, "Insufficient stock.")
+    # A ticker refresh can commit its own transaction and expire the product
+    # object. Never sign an old price with a newly edited revision.
+    revision = item.revision
+    prices = quote(item, amount)
+    if item.revision != revision or not item.available(amount):
+        abort(409, "Stock or price changed. Reload the item.")
+    return page(
+        "order",
+        item=item,
+        amount=amount,
+        prices=prices,
+        rates=cached_rates(),
+        offer=_offer(item, amount, prices) if prices else None,
+    ), 200 if prices else 503
+
+
+def _place_order(item_id, amount):
+    cfg = current_app.config
+    offer = _validate_offer(item_id, amount)
+    currency = request.form.get("currency")
+    contact = request.form.get("contact", "").strip()
+    address = request.form.get("address", "").strip()
+    if currency not in offer["prices"] or currency not in cfg["PAYMENT_CURRENCIES"]:
+        abort(400, "Select a quoted payment currency.")
+    if not 1 <= len(contact) <= 256 or not 1 <= len(address) <= 4096:
+        abort(400, "Provide valid delivery and contact details.")
+    receipt = offer["receipt"]
+    if db.session.scalar(db.select(Orders.id).filter_by(receipt=receipt)) is not None:
+        return _receipt_redirect(receipt)
+    network = cfg[currency + "_NETWORK"]
+    if offer.get("networks", {}).get(currency) != network:
+        abort(409, "Payment network changed. Reload the order page.")
+    for key, limit in (
+        ("checkout:" + offer["checkout"], cfg["CHECKOUT_ATTEMPTS"]),
+        ("checkout:total", cfg["CHECKOUT_TOTAL"]),
+    ):
+        if not reserve_attempt(key, cfg["CHECKOUT_WINDOW"], limit):
+            throttled(wait_seconds(key), "Too many orders. Try again shortly.")
+
+    wallet = CURRENCIES[currency].generate(network)
+    created = int(time.time())
+    backup = wallet_backup(cfg["OWNER_PUBLIC_KEY"], currency, network, wallet, created)
+    details = protect(
+        cfg["DATA_KEY"],
+        wallet.address,
+        {
+            "address": address,
+            "contact_info": contact,
+            "view_key": wallet.view_key,
+        },
+    )
+    # Serialize writers before checking a retry, availability or the price
+    # revision. Reserve and issue in the same short transaction.
+    db.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    if db.session.scalar(db.select(Orders.id).filter_by(receipt=receipt)) is not None:
+        db.session.rollback()
+        return _receipt_redirect(receipt)
+    item = active_item(item_id)
+    if item.revision != offer["revision"] or not item.available(amount):
+        abort(409, "Stock or price changed. Reload the item.")
+    limited = item.amount != -1
+    if limited:
+        item.amount -= amount
+    db.session.add(
+        Orders(
+            receipt=receipt,
+            item_id=item_id,
+            quantity=amount,
+            reserved=limited,
+            ordered_name=f"({item.name})x{amount}",
+            date=created,
+            currency=currency,
+            network=network,
+            public_wallet=wallet.address,
+            sealed_wallet=backup,
+            details=details,
+            price_atomic=offer["prices"][currency],
+            required_confirmations=cfg[currency + "_CONFIRMATIONS"],
+        )
+    )
+    try:
         db.session.commit()
-        #print (request.form['address'])
-	    #print (request.form['contact'])
-        return redirect("/order/w/{}".format(public_wallet))
+    except IntegrityError:
+        db.session.rollback()
+        abort(409, "Order could not be reserved. Reload the order page.")
+    return _receipt_redirect(receipt)

@@ -1,9 +1,14 @@
-    <div style="position: absolute;left: 50%; top:50%; width:40%; transform: translate(-50%,-50%)">
-    <div class="card s-rounded flex-centered">
-        <form class="form-group" method="POST">
-            <label class="form-label" for="master-key" ">{{ form.master_key.label }}</label>
-            <input class="form-input" type="password" id="master-key" name="{{form.master_key.name}}">
-            <input type="submit" class="btn btn-primary">
-        </form>
-    </div>
-    </div>
+<div class="shop-login card s-rounded">
+    <form class="form-group" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if config.DEVELOPMENT %}
+            <button type="submit" class="btn btn-primary">Enter local admin</button>
+        {% else %}
+            <label class="form-label" for="master-key">Master password</label>
+            <input class="form-input" type="password" id="master-key" name="master_key"
+                   autocomplete="current-password" maxlength="512" required>
+            {% if invalid %}<p role="alert" class="text-error">Invalid password</p>{% endif %}
+            <button type="submit" class="btn btn-primary my-2">Log in</button>
+        {% endif %}
+    </form>
+</div>

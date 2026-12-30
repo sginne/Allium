@@ -1,12 +1,17 @@
 <div class="container">
     <div class="columns">
         {% for picture in pictures %}
-        <div class="card column col-3">
+        <div class="card column col-3 col-md-6 col-sm-12">
             <div class="card-image">
-                <img class="img-responsive img-fit-contain" src="{{picture.picture}}">
+                <img class="img-responsive img-fit-contain" src="{{ url_for('picture.picture', pic_id=picture.name) }}"
+                     alt="{{ picture.name }}">
             </div>
             <div class="card-body">
-                {{picture.name}}
+                {{ picture.name }}
+                <form method="post" action="{{ url_for('admin_pictures.delete_picture', picture_id=picture.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-sm btn-error" type="submit">Delete</button>
+                </form>
             </div>
         </div>
         {% endfor %}

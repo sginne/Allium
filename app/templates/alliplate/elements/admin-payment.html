@@ -1,0 +1,31 @@
+{% include config.TEMPLATE_NAME ~ "/elements/payment-summary.html" %}
+<div class="wallet">{{ order.public_wallet }}</div>
+{% if order.checked_at %}
+    <div>
+        Last checked {{ order.checked_at|utc }} · {{ order.n_tx }} transactions
+        {% if order.final_balance is not none %}
+            · Balance {{ order.final_balance|money(order.currency) }} {{ order.currency }}
+        {% endif %}
+    </div>
+{% endif %}
+{% if order.legacy_status and not order.checked_at %}
+    <div class="text-warning">Legacy status {{ order.legacy_status }} · Verify the incoming payment.</div>
+{% endif %}
+{% if order.check_error %}<div class="text-error" role="alert">{{ order.check_error }}</div>{% endif %}
+{% if order.status == statuses.cancelled and order.total_received %}
+    <strong class="text-error">Late payment on a cancelled order. Review before fulfilment.</strong>
+{% endif %}
+{% set remaining = cooldown(order) %}
+{% if not checking and remaining %}<div>Refresh in {{ remaining }} s to check again.</div>{% endif %}
+<div class="admin-actions">
+    <form action="{{ url_for('admin.check', order_id=order.id) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if orders is defined %}<input type="hidden" name="page" value="{{ orders.page }}">
+        {% else %}<input type="hidden" name="return_to" value="details">{% endif %}
+        <button class="btn btn-sm" type="submit" {% if checking or remaining %}disabled{% endif %}>Check payment</button>
+    </form>
+    <form action="{{ url_for('admin.backup', order_id=order.id) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-sm" type="submit">Download encrypted wallet</button>
+    </form>
+</div>

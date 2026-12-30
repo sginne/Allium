@@ -1,0 +1,17 @@
+Flask>=3.1,<4
+Flask-SQLAlchemy>=3.1,<4
+Flask-WTF>=1.2,<2
+Werkzeug>=3.1,<4
+click>=8,<9
+itsdangerous>=2.2,<3
+MarkupSafe>=3,<4
+SQLAlchemy>=2.0,<2.1
+Pillow>=12
+PyNaCl>=1.6
+base58>=2.1
+coincurve>=21
+monero==1.1.1
+requests[socks]>=2.32,<3
+certifi
+gunicorn>=23
+urwid>=3

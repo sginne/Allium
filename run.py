@@ -1,31 +1,36 @@
-from app import app
+"""Explicit local development or the production WSGI server."""
 
-if __name__=="__main__":
-    with open("allium.cfg") as config_file:
-        for line in config_file:
-            if line.find('SSL_ENABLED') != -1:
-                ssl_enabled = line.split('"')[1::2][0]
-            if line.find('HOST') != -1:
-                host = line.split('"')[1::2][0]
+import argparse
+import os
+import sys
+from pathlib import Path
 
-            if line.find('PORT') != -1:
-                port = line.split('"')[1::2][0]
 
-    if ((ssl_enabled == 'True') or (ssl_enabled=='adhoc')):
-        import ssl
-        if ssl_enabled==True:
-            context = ssl.SSLContext(ssl.PROTOCOL_TLSv1_2)
-            context.load_cert_chain('ssl/web.crt', 'ssl/web.key')
-            app.run(port=port, host=host, ssl_context=context)
-        else:
-            context = 'adhoc'
-            app.run(port=port, host=host, ssl_context=context)
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--dev", action="store_true", help="Isolated loopback-only shop with test networks"
+    )
+    parser.add_argument(
+        "--faucet",
+        action="store_true",
+        help="Use Signet and Stagenet with public test nodes in local development",
+    )
+    args = parser.parse_args()
+    if args.faucet and not args.dev:
+        parser.error("--faucet requires --dev")
+    if args.dev:
+        from app import create_app
 
-    elif ssl_enabled=='adhoc':
-        print("adhoc")
-        context='adhoc'
-        app.run(port=port,host=host,ssl_context=context)
+        app = create_app(development=True, faucet=args.faucet)
+        app.run(host="127.0.0.1", port=app.config["PORT"], debug=False, use_reloader=False)
     else:
-        app.run(port=port, host=host)
-else:
-    exit
+        os.chdir(Path(__file__).resolve().parent)
+        os.execv(
+            sys.executable,
+            [sys.executable, "-m", "gunicorn", "-c", "gunicorn.conf.py", "app:create_app()"],
+        )
+
+
+if __name__ == "__main__":
+    main()

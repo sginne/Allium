@@ -1,40 +1,54 @@
-    <div class="flex-centered">
-        <div style="width: 90%;" class="card s-rounded">
-            <form class="form-group" method="POST">
-                <label>{{form.name.label}}</label>
-                <input type="text" name="{{form.name.name}}" value="{{items[0].name}}">
-                <hr>
-                <label>{{form.price_crypto.label}}</label>
-                <input type="text" name="{{form.price_crypto.name}}" value="{{items[0].price_crypto}}">
-                <label>{{form.price_fiat.label}}</label>
-                <input type="text" name="{{form.price_fiat.name}}" value="{{items[0].price_fiat}}">
-                <hr>
-                <label>{{form.pic_name.label}}</label>
-                <input type="text" name="{{form.pic_name.name}}" value="{{items[0].pic_name}}">
-                <hr>
-                Tailor price to:
-                <div class="form-group" style="margin-left:20px;">
-                    <label class="form-radio form-inline">
-                        <input type="radio" name="currency" value=1 checked=""><i class="form-icon"></i> Fiat
-                    </label>
-                    <label class="form-radio form-inline">
-                        <input type="radio" name="currency" value=2><i class="form-icon"></i> Crypto
-                    </label>
-                </div>
-                <hr>
-                <label>{{form.short_description.label}}</label>
-                <input type="text" name="{{form.short_description.name}}" value="{{items[0].short_description}}">
-                <label>{{form.amount.label}}</label>
-                <input type="text" name="{{form.amount.name}}" value="{{items[0].amount}}">
-                <label>{{form.amount_palette.label}}</label>
-                <br>
-                <input type="text" name="{{form.amount_palette.name}}" value="{{items[0].amount_palette}}">
-
-				<br>
-                <label>{{form.description.label}}</label>
-                <br>
-                <textarea style="width: 80%;" rows="10" name="{{form.description.name}}" >{{items[0].description}}</textarea>
-                <input type="submit" class="btn btn-primary">
-            </form>
+<div class="flex-centered">
+    <form class="shop-form card s-rounded form-group" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% set conversion = config.TICKER_URL or config.EUR_RATES %}
+        {% set pricing = item.fiat_crypto_main_flag if item else ('fiat' if conversion else 'crypto') %}
+        {% if not conversion %}
+            <div class="toast toast-warning">Direct payments only. Price in {{ config.PAYMENT_CURRENCIES|join(' or ') }} or configure EUR rates.</div>
+        {% endif %}
+        {% if item %}
+            <input type="hidden" name="revision" value="{{ item.revision }}">
+            <input type="hidden" name="original_amount" value="{{ item.amount }}">
+        {% endif %}
+        <label class="form-label" for="name">Item name</label>
+        <input class="form-input" id="name" name="name" maxlength="64" required value="{{ item.name if item else '' }}">
+        <label class="form-label" for="price_crypto">Crypto price</label>
+        <div class="input-group">
+            <input id="price_crypto" class="form-input" name="price_crypto" inputmode="decimal"
+                   value="{{ item.price_crypto|price if item else '' }}">
+            <select class="form-select" name="coin" aria-label="Pricing currency">
+                {% for code in coins %}
+                <option {% if code == (item.coin if item else config.PAYMENT_CURRENCIES[0]) %}selected{% endif %}>{{ code }}</option>
+                {% endfor %}
+            </select>
         </div>
-    </div>
+        <label class="form-label" for="price_fiat">FIAT price in EUR</label>
+        <input id="price_fiat" class="form-input" name="price_fiat" inputmode="decimal"
+               value="{{ item.price_fiat|price if item else '' }}">
+        <fieldset>
+            <legend>Tailor price to</legend>
+            {% for value, label in [('1','fiat'),('2','crypto')] %}
+            <label class="form-radio form-inline">
+                <input type="radio" name="currency" value="{{ value }}"
+                       {% if pricing == label %}checked{% endif %}>
+                <i class="form-icon"></i>{{ label|capitalize }}
+            </label>
+            {% endfor %}
+        </fieldset>
+        <label class="form-label" for="pic_name">Head picture</label>
+        <input id="pic_name" class="form-input" name="pic_name" maxlength="64" value="{{ item.pic_name if item else '' }}">
+        <label class="form-label" for="short_description">Short description</label>
+        <input id="short_description" class="form-input" name="short_description" maxlength="256"
+               value="{{ item.short_description if item else '' }}">
+        <label class="form-label" for="amount">Available stock (-1 for unlimited)</label>
+        <input id="amount" class="form-input" type="number" min="-1" required name="amount"
+               value="{{ item.amount if item else 0 }}">
+        <label class="form-label" for="amount_palette">Quantity presets</label>
+        <input id="amount_palette" class="form-input" name="amount_palette" required maxlength="256"
+               value="{{ item.amount_palette if item else '1 2 3 4 5' }}">
+        <label class="form-label" for="description">Description</label>
+        <textarea id="description" rows="10" class="form-input" name="description"
+                  maxlength="4096">{{ item.description if item else '' }}</textarea>
+        <button type="submit" class="btn btn-primary my-2">{{ 'Save item' if item else 'Add item' }}</button>
+    </form>
+</div>

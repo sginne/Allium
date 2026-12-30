@@ -1,87 +1,64 @@
-from flask import Flask,render_template,session
+from datetime import UTC, datetime
+from pathlib import Path
+
+from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
-from flask_apscheduler import APScheduler
-from sqlalchemy import inspect,Integer,Unicode,ForeignKey,Numeric
-from sqlalchemy.orm import relationship
-#from flask_session import Session
-from sqlalchemy_utils import create_database,database_exists
-from sqlalchemy.ext.declarative import declarative_base
-from pytz import utc
+from flask_wtf import CSRFProtect
+from sqlalchemy import event
+
+db = SQLAlchemy()
+csrf = CSRFProtect()
 
 
+def configure_connection(connection, record):
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA secure_delete = ON")
+    connection.execute("PRAGMA busy_timeout = 15000")
 
-db=SQLAlchemy() #db by SQLAlchemy
-scheduler = APScheduler()
 
+def create_app(config=None, *, development=False, faucet=False, migrate=False, backup=None):
+    """Build the shop without starting a scheduler or contacting payment nodes."""
+    from . import models, settings
+    from .currency.common import display
+    from .currency.registry import CURRENCIES
+    from .migrations import backup_database, upgrade, verify
+    from .routes import register
+    from .security import secure_app
+    from .utils import markup
 
-from . import models #database models
-from . import routes #blueprints
-from . import utils
-from . import currency
-
-utils=utils
-
-with open("allium.cfg") as config_file:
-    for line in config_file:
-        if line.find('TEMPLATE_NAME') != -1:
-            template_name=line.split('"')[1::2][0]
-app = Flask(__name__, static_folder='./templates/'+template_name+'/static/') #here flask is born
-
-app.config.from_pyfile('../allium.cfg') #parse config into flask
-
-currency_module=currency.FiatCurrency(app.config['CURRENCY']).module
-
-#exchange_rate=currency_module.exchange_rate
-
-#print (app.config['CURRENCY'])
-#print(currency_module)
-
-import random,string
-secret_key=''.join(random.SystemRandom().choice(string.ascii_uppercase + string.digits) for _ in range(52))
-app.secret_key=secret_key
-app.config['SECRET_KEY']=secret_key
-app.config['WTF_CSRF_SECRET_KEY']=secret_key
-
-with app.app_context():
-    db.init_app(app) #db for app
-scheduler.init_app(app)
-
-def update_rate():
-    currency_module.update()
-    print("Updated, rate is {}".format(currency_module.exchange_rate))
-def update_orders():
+    app = Flask(__name__, static_url_path="/static")
+    settings.configure(app, config or {}, development, faucet)
+    app.static_folder = str(
+        Path(app.root_path) / "templates" / app.config["TEMPLATE_NAME"] / "static"
+    )
+    path = app.config.get("DATABASE_PATH")
+    if path:
+        if backup is not None:
+            backup_database(path, backup)
+        if migrate or development or app.testing:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if not path.exists():
+                path.touch(mode=0o600)
+        elif not path.is_file():
+            raise RuntimeError("Initialize the shop with 'python config.py migrate'.")
+    db.init_app(app)
     with app.app_context():
-        #print(db.engine.table_names())
-        utils.process_orders(app,db.engine)
-app.apscheduler.add_job(func=update_rate, trigger="interval", seconds=app.config['UPDATE_RATE_PERIOD'],id="update_rate")
-app.apscheduler.add_job(func=update_orders, trigger="interval", seconds=app.config['UPDATE_ORDERS_PERIOD'],id="update_orders")
-scheduler.start()
+        event.listen(db.engine, "connect", configure_connection)
+        if migrate or development or app.testing:
+            upgrade(db.engine, app.config)
+            if migrate and path and path.stat().st_mode & 0o077:
+                path.chmod(0o600)
+        else:
+            verify(db.engine, app.config)
 
-
-if app.config['SSL_ENABLED']=='True':
-    import ssl
-    context = ssl.SSLContext(ssl.PROTOCOL_TLSv1_2)
-    context.load_cert_chain('ssl/web.crt', 'ssl/web.key')
-
-
-
-#def reset_database():
-#    db.drop_all()
-#    db.create_all()
-#    db.session.commit()
-#checking for db and tables
-with app.app_context():
-    for table in models.all_tables:
-        if not db.engine.has_table(table):
-            db.create_all()
-            models.populate.populate_tables(db)
-
-app.register_blueprint(routes.base.base_blueprint)
-app.register_blueprint(routes.item.item_blueprint)
-app.register_blueprint(routes.order.order_blueprint)
-
-app.register_blueprint(routes.admin.admin_blueprint) #registering blueprints for admin
-app.register_blueprint(routes.admin_item.admin_item_blueprint) #registering blueprints for admin_item
-app.register_blueprint(routes.admin_pictures.admin_picture_blueprint) #registering blueprints for admin_item
-
-app.register_blueprint(routes.picture.picture_blueprint) #registering blueprints for pictures
+    secure_app(app)
+    csrf.init_app(app)
+    register(app)
+    app.jinja_env.filters.update(
+        markup=markup,
+        money=lambda units, code: display(units, CURRENCIES[code].decimals),
+        price=lambda number: format(number, "f"),
+        utc=lambda timestamp: datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%d %H:%M UTC"),
+    )
+    app.jinja_env.globals.update(statuses=models.Status)
+    return app

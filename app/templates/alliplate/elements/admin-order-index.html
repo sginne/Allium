@@ -1,35 +1,39 @@
-    {% if orders|length>0 %}
-        
-        <table style="margin:3%;width: 94%;" class="table table-striped table-hover">
-            <thead>
-                <tr>
-                    <th colspan="100%">Orders:</th>
-                </tr>
-            </thead>
-            {% for order in orders %}
-                <tr>
-                    <td width="25%;">
-                        <strong>{{order.ordered_name}}</strong>, with a price {{order.price_crypto}}(<em>{{order.status.value}}</em>)
-                        <br>
-                        At the moment there has been {{order.n_tx|int}} transactions with total {% if (order.final_balance|round(9, 'floor'))>0 %}<strong>{%endif %}
-{{order.final_balance|round(9, 'floor')}}{% if (order.final_balance|round(9, 'floor'))>0 %}<strong>{%endif %} btc received(from {{order.price_crypto}}).
-                        <br>
-                        <strong>Wallet: {{order.public_wallet}}</strong><br>
-                        <strong>Private key: {{order.private_key}}</strong>
-                        
-                    </td>
-                </tr>
-
-            {% endfor %}
-        </table>
-
-    {% else %}
-        <table style="margin:3%;width: 94%;" class="table table-striped">
-            <thead>
-                <tr>
-                    <th colspan="100%">No items</th>
-                </tr>
-            </thead>
-        </table>
+<div class="m-2">
+    <div class="admin-actions">
+        <form action="{{ url_for('admin.check') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="page" value="{{ orders.page }}">
+            <button class="btn btn-primary" type="submit" {% if checking or batch_wait %}disabled{% endif %}>Check all unpaid orders</button>
+        </form>
+        <a href="{{ url_for('admin.admin', page=orders.page) }}">Refresh results</a>
+    </div>
+    {% if batch_wait and not checking %}
+    <div>Refresh in {{ batch_wait }} s to start another batch.</div>
     {% endif %}
-
+    {% if run.started %}
+    <div role="status">
+        {% if interrupted %}Check interrupted. Start a new check when ready.{% else %}{{ run.message }}{% endif %}
+        {{ run.completed }} of {{ run.total }} checked ·
+        {{ run.failed }} failed · {{ run.skipped }} skipped
+    </div>
+    {% endif %}
+</div>
+<table class="shop-table table table-striped table-hover">
+    <thead><tr><th>Orders</th></tr></thead>
+    <tbody>
+        {% for order in orders %}
+        <tr><td>
+            <a href="{{ url_for('admin.details', order_id=order.id) }}">
+                <strong>#{{ order.id }} {{ order.ordered_name }}</strong>
+            </a>
+            {% include config.TEMPLATE_NAME ~ "/elements/admin-payment.html" %}
+        </td></tr>
+        {% else %}
+        <tr><td>No orders</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+<div class="m-2">
+    {% if orders.has_prev %}<a href="{{ url_for('admin.admin', page=orders.prev_num) }}">Newer orders</a>{% endif %}
+    {% if orders.has_next %}<a href="{{ url_for('admin.admin', page=orders.next_num) }}">Older orders</a>{% endif %}
+</div>

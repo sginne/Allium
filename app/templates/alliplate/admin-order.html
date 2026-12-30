@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>{% include config.TEMPLATE_NAME ~ "/elements/head.html" %}</head>
+<body>
+    <header class="bg-gray">
+        {% include config.TEMPLATE_NAME ~ "/elements/header.html" %}
+        {% include config.TEMPLATE_NAME ~ "/elements/admin-menu.html" %}
+    </header>
+    <main class="m-2">
+        <h3>#{{ order.id }} {{ order.ordered_name }}</h3>
+        <p>{{ order.date|utc }}</p>
+        {% if checking %}<span role="status">Checking payments.</span>{% endif %}
+        {% if interrupted %}<span role="alert">Check interrupted.</span>{% endif %}
+        <a href="{{ url_for('admin.details', order_id=order.id) }}">Refresh results</a>
+        {% include config.TEMPLATE_NAME ~ "/elements/admin-payment.html" %}
+        <h5>Delivery address</h5>
+        <p class="delivery">{{ address }}</p>
+        <h5>Contact</h5>
+        <p class="delivery">{{ contact }}</p>
+        {% if order.status == statuses.placed %}
+        <hr>
+        <form action="{{ url_for('admin.cancel', order_id=order.id) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <p>Check for payment within ten minutes before cancelling. Review late payments separately.</p>
+            <label class="form-checkbox">
+                <input type="checkbox" name="confirm" value="cancel" required>
+                <i class="form-icon"></i>Cancel this unpaid order and release its reservation
+            </label>
+            <button class="btn btn-error" type="submit">Cancel order</button>
+        </form>
+        {% endif %}
+    </main>
+</body>
+</html>

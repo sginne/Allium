@@ -1,0 +1,14 @@
+<div>
+    {{ order.price_atomic|money(order.currency) }} {{ order.currency }} ·
+    <em>{{ order.status.value|replace('_', ' ') }}</em>
+    {% if order.network != "main" %} · <strong>{{ 'stagenet' if order.network == 'stage' else order.network }} network</strong>{% endif %}
+</div>
+{% if order.checked_at %}
+<div>
+    Received {{ order.total_received|money(order.currency) }} {{ order.currency }} ·
+    Confirmed {{ order.confirmed_received|money(order.currency) }} {{ order.currency }} ·
+    {{ order.confirmations }}/{{ order.required_confirmations }} confirmations
+</div>
+{% else %}
+<div>Awaiting first check · {{ order.required_confirmations }} confirmations required</div>
+{% endif %}

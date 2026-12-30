@@ -1,53 +1,24 @@
-   {% if items|length>0 %}
-
-        <table style="margin:3%;width: 94%;" class="table table-striped">
-            <thead>
-                <tr>
-                    <th colspan="100%">Items listed:</th>
-                </tr>
-            </thead>
-            {% for item in items %}
-                <tr>
-                    <td width="25%;">
-
-                        <h3>{{item.name}}</h3>
-                        <hr>
-                        {% if item.fiat_crypto_main_flag=='fiat'%}
-                        <b>
-                        {% endif %}
-                        {{"%.2f"|format(item.price_fiat)}} {{item.price_fiat_relation.name}}
-                        {% if item.fiat_crypto_main_flag=='fiat'%}
-                        </b>
-                        {% endif %}
-                        <br>
-                        {% if item.fiat_crypto_main_flag=='crypto'%}
-                        <b>
-                        {% endif %}
-                        {{"%.5f"|format(item.price_crypto)}} {{item.price_crypto_relation.name}}
-                                                 {% if item.fiat_crypto_main_flag=='crypto'%}
-                        </b>
-                        {% endif %}
-                            <br><br><br>
-                        <a href="/admin_modify/modify/{{item.id}}"><button class="btn">Modify {{item.name|truncate (10,True)}}</button></a>
-                        <a href="/admin_modify/delete/{{item.id}}"><button class="btn btn-error">Delete</button></a>
-                    </td>
-                    <td>
-                        <div class="card d-inline">
-                            <div class="card-header">
-                                {{item.description|safe}}
-                            </div>
-                        </div>
-                    </td>
-                </tr>
-            {% endfor %}
-        </table>
-
+<table class="shop-table table table-striped">
+    <thead><tr><th colspan="2">Items listed</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+        <tr>
+            <td>
+                <h3>{{ item.name }}</h3>
+                {% include config.TEMPLATE_NAME ~ "/elements/item-price.html" %}
+                <p>Stock {{ '∞' if item.amount < 0 else item.amount }}</p>
+                <div class="admin-actions">
+                    <a class="btn" href="{{ url_for('admin_item.edit_item', item_id=item.id) }}">Modify</a>
+                    <form method="post" action="{{ url_for('admin_item.delete_item', item_id=item.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-error" type="submit">Delete</button>
+                    </form>
+                </div>
+            </td>
+            <td><div class="card"><div class="card-header">{{ item.description|markup }}</div></div></td>
+        </tr>
     {% else %}
-        <table style="margin:3%;width: 94%;" class="table table-striped">
-            <thead>
-                <tr>
-                    <th colspan="100%">No items</th>
-                </tr>
-            </thead>
-        </table>
-    {% endif %}
+        <tr><td colspan="2">No items</td></tr>
+    {% endfor %}
+    </tbody>
+</table>

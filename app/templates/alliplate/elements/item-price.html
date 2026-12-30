@@ -1,0 +1,9 @@
+<h6>
+    Price
+    {% if item.fiat_crypto_main_flag == 'fiat' %}
+        {{ item.price_fiat|price }} €
+    {% else %}
+        {{ item.price_crypto|price }} {{ item.coin }}
+    {% endif %}
+    {% if item.amount == 0 %} · Sold out{% endif %}
+</h6>

@@ -1,0 +1,37 @@
+.shop-title {
+    margin: 2px;
+    text-shadow: 2px 2px 0 #fff, 5px 4px 0 rgba(0,0,0,.15);
+}
+.shop-table {
+    margin: 3%;
+    width: 94%;
+}
+.shop-table td {
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+.shop-photo { width: 250px; }
+.shop-photo img { max-width: 220px; }
+.shop-table .form-group { max-width: 40rem; }
+.wallet, .shop-title { overflow-wrap: anywhere; }
+.wallet { font-family: monospace; }
+.admin-menu, .admin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem;
+}
+.admin-menu { padding: .3rem; }
+.admin-actions { margin: .5rem 0; }
+.admin-actions .btn { height: auto; white-space: normal; }
+.shop-form { width: 90%; padding: 1rem; }
+.shop-login { max-width: 24rem; width: 90%; margin: 15vh auto; padding: 1rem; }
+.shop-preview { max-width: 100%; max-height: 600px; }
+.delivery { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+    .shop-table td { display: block; width: 100%; }
+    .shop-photo .popover { float: none !important; }
+    .shop-photo img { max-width: 100%; max-height: 12rem; margin: 0; }
+    .shop-title { font-size: 1.3rem; }
+    .shop-form { width: 100%; }
+}

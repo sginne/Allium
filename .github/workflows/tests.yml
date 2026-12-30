@@ -1,0 +1,42 @@
+name: Test Allium
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install locked dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --require-hashes -r requirements-build.txt
+          .venv/bin/python -m pip install --require-hashes --no-build-isolation -r requirements-dev.txt
+          .venv/bin/python -m pip check
+      - name: Check style and run offline tests
+        run: |
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+          ALLIUM_TEST_WSGI=1 .venv/bin/python -m pytest -W error::ResourceWarning --cov=app --cov-fail-under=85
+      - name: Verify isolated Bitcoin and Monero payment and withdrawal
+        if: matrix.python == '3.13'
+        run: |
+          bash scripts/install-test-nodes.sh --regtest
+          source .venv/bin/activate
+          ALLIUM_TEST_NODES=1 python -m pytest tests/test_nodes.py

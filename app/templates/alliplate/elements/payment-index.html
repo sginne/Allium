@@ -1,30 +1,23 @@
-{% if wallet|length>0 %}
-<table style="margin:3%;width: 94%;" class="table table-striped">
-    <thead>
-    <tr>
-	    <td width="250px" style="vertical-align: top;">
-    
-					Order for {{name}} is 
-                    {% if status==0 %}
-                    made and awaits payment.<br>
-                    {% else %}
-                    {{status}}<br>
-                    {% endif %}
-                    Price in {{crypto_name}} {{price}}<br>
-                    Please pay to:<br>
-                    {{wallet}}<br>
-                    Click this link to open wallet for payment: {{link|safe}}
-                    </td>
- 
-    </tr>
-    </thead>
+<table class="shop-table table table-striped">
+    <tbody><tr><td>
+        <h6>Order for {{ order.ordered_name }}</h6>
+        {% include config.TEMPLATE_NAME ~ "/elements/payment-summary.html" %}
+        {% if order.checked_at %}<div>Last checked {{ order.checked_at|utc }}</div>{% endif %}
+        {% if order.check_error %}<div class="text-warning">Latest check failed. If you sent funds, please wait for the shop to verify your payment.</div>{% endif %}
+        {% if order.status == statuses.cancelled %}
+            <strong>Order cancelled. Please do not send a payment.</strong>
+        {% elif legacy_review %}
+            <strong>The shop is verifying this previous order. Please do not pay again.</strong>
+        {% elif link %}
+            <p>Send {{ outstanding|money(order.currency) }} {{ order.currency }} to</p>
+            <p class="wallet">{{ order.public_wallet }}</p>
+            <a class="btn btn-primary" rel="payment noreferrer" href="{{ link }}">Open wallet</a>
+        {% elif order.status in (statuses.placed, statuses.partially_paid) %}
+            <strong>Waiting for confirmations or funds to unlock. Please do not pay twice.</strong>
+        {% endif %}
+        {% if not link and not legacy_review and order.status != statuses.cancelled %}
+            <div class="wallet">Payment address · {{ order.public_wallet }}</div>
+        {% endif %}
+    </td></tr></tbody>
 </table>
-{% else %}
-<table style="margin:3%;width: 94%;" class="table table-striped">
-    <thead>
-    <tr>
-        <th colspan="100%">No such item (404)</th>
-    </tr>
-    </thead>
-</table>
-{% endif %}
+<a class="m-2" href="{{ url_for('base.base') }}">Back to offers</a>

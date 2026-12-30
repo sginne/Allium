@@ -1,3 +1,10 @@
-{% autoescape off %}
-    <h1 class="bg-secondary" style="margin:2px; text-shadow: 2px 2px 0px #FFFFFF, 5px 4px 0px rgba(0,0,0,0.15);">{{config['ALLIUM_NAME']}}</h1>
-{% endautoescape %}
+<h1 class="shop-title bg-secondary">{{ config.ALLIUM_NAME }}</h1>
+{% if config.DEVELOPMENT %}
+<div class="toast toast-warning">
+    Local development · BTC {{ config.BTC_NETWORK }} · XMR stagenet · Test coins only
+    {% if config.FAUCET %} · Public test services enabled{% endif %}
+</div>
+{% endif %}
+{% for message in get_flashed_messages() %}
+<div class="toast" role="status">{{ message }}</div>
+{% endfor %}
