@@ -169,8 +169,13 @@ def test_bitcoin_core(tmp_path, app, admin, owner):
         rpc("generatetoaddress", [1, address])
         rpc("generatetoaddress", [2, miner])
         immature = Bitcoin.check(reward, config, None)
-        assert immature.total >= reward.amount and not immature.confirmed
-        rpc("generatetoaddress", [98, miner])
+        assert immature.total >= reward.amount
+        assert immature.confirmations == 3 and not immature.confirmed
+        rpc("generatetoaddress", [97, miner])
+        boundary = Bitcoin.check(reward, config, None)
+        assert boundary.total == immature.total
+        assert boundary.confirmations == 100 and not boundary.confirmed
+        rpc("generatetoaddress", [1, miner])
         assert Bitcoin.check(reward, config, None).confirmed == immature.total
 
 

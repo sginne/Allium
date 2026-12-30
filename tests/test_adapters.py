@@ -70,7 +70,40 @@ def test_payment_uri_integrity_and_address_validation(adapter, scheme, parameter
         adapter.recover(main.secret, "main", other.address)
 
 
-def test_core_rolls_up_outputs_and_ignores_outgoing_spend(invoice):
+@pytest.fixture
+def core_tip():
+    return {
+        "chain": "main",
+        "blocks": 100,
+        "initialblockdownload": False,
+        "bestblockhash": "b" * 64,
+    }
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        None,
+        {},
+        {"filter": "00"},
+        {"header": "a" * 64, "filter": ""},
+        {"header": "a" * 64, "filter": "0"},
+    ],
+)
+def test_core_missing_tip_filter_cannot_be_treated_as_zero(invoice, core_tip, response):
+    def rpc(method, params=None):
+        if method == "getblockchaininfo":
+            return core_tip
+        if method == "getblockfilter":
+            assert params == [core_tip["bestblockhash"], "basic"]
+            return response
+        pytest.fail("Cannot trust an empty scan while the block filter index is behind.")
+
+    with pytest.raises(PaymentError, match="filter"):
+        core_history(invoice, rpc)
+
+
+def test_core_rolls_up_outputs_and_ignores_outgoing_spend(invoice, core_tip):
     tx = "a" * 64
     output = {
         "type": "receive",
@@ -82,12 +115,8 @@ def test_core_rolls_up_outputs_and_ignores_outgoing_spend(invoice):
         "vout": 1,
     }
     calls = {
-        "getblockchaininfo": {
-            "chain": "main",
-            "blocks": 100,
-            "initialblockdownload": False,
-            "bestblockhash": "tip",
-        },
+        "getblockchaininfo": core_tip,
+        "getblockfilter": {"header": "c" * 64, "filter": "00"},
         "scanblocks": {
             "completed": True,
             "from_height": 0,
@@ -106,7 +135,7 @@ def test_core_rolls_up_outputs_and_ignores_outgoing_spend(invoice):
                 },
             ]
         },
-        "getblockhash": "tip",
+        "getblockhash": core_tip["bestblockhash"],
         "gettxout": {
             "confirmations": 3,
             "coinbase": False,
@@ -115,15 +144,19 @@ def test_core_rolls_up_outputs_and_ignores_outgoing_spend(invoice):
         },
     }
 
+    sequence = []
+
     def rpc(method, params=None):
+        sequence.append(method)
         return calls[method]
 
     receipt = core_history(invoice, rpc)
+    assert sequence[:3] == ["getblockchaininfo", "getblockfilter", "scanblocks"]
     assert receipt.confirmed == 100 and receipt.balance == 50 and receipt.transactions == 1
     calls["getblockhash"] = "reorg"
     with pytest.raises(PaymentError):
         core_history(invoice, rpc)
-    calls["getblockhash"] = "tip"
+    calls["getblockhash"] = core_tip["bestblockhash"]
     calls["getdescriptoractivity"]["activity"] = [output]
     calls["gettxout"]["coinbase"] = True
     assert core_history(invoice, rpc).confirmed == 0

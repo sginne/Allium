@@ -1,6 +1,7 @@
 """Local P2PKH generation and incoming BTC history, independent of custody."""
 
 import hashlib
+import re
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlencode
@@ -136,6 +137,24 @@ def _scan_start(rpc, tip, created):
     return 0
 
 
+def _require_tip_filter(rpc, block_hash):
+    # Core updates its filter index asynchronously. scanblocks can report a
+    # completed, empty range while those filters are missing. getblockfilter
+    # synchronizes with the index and reads the exact tip we intend to scan.
+    result = rpc("getblockfilter", [block_hash, "basic"])
+    if isinstance(result, dict):
+        header, data = result.get("header"), result.get("filter")
+        if (
+            isinstance(header, str)
+            and re.fullmatch(r"[0-9a-f]{64}", header)
+            and isinstance(data, str)
+            and len(data) % 2 == 0
+            and re.fullmatch(r"[0-9a-f]+", data)
+        ):
+            return
+    raise PaymentError("Bitcoin Core did not return a valid filter for the selected tip.")
+
+
 def core_history(invoice, rpc):
     info = rpc("getblockchaininfo")
     if info["chain"] != invoice.network or info["initialblockdownload"] is not False:
@@ -143,6 +162,7 @@ def core_history(invoice, rpc):
     tip = unsigned(info["blocks"])
     start = _scan_start(rpc, tip, invoice.created)
     descriptor = [f"addr({invoice.address})"]
+    _require_tip_filter(rpc, info["bestblockhash"])
     scan = rpc("scanblocks", ["start", descriptor, start, tip])
     if scan["completed"] is not True or scan["from_height"] != start or scan["to_height"] != tip:
         raise PaymentError("Incomplete Bitcoin Core scan.")
